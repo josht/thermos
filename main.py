@@ -17,49 +17,49 @@ from devices import Thermostat
 
 logging.basicConfig(level=logging.INFO, format="[%(module)s] %(asctime)ss %(message)s", datefmt='%Y-%m-%d %H:%M:%S')
 
+# Constants
+GPIO_VCC_PIN = 0  # Pin used to power temp sensors
+THERMOSTAT_ZONES = 7  # Number of thermostat zones
+
 
 def get_bridge(driver):
-    """Call this method to get a Bridge instead of a standalone accessory."""
+    """Create a Bridge accessory with multiple Thermostat zones."""
     bridge = Bridge(driver, 'ThermostatBridge')
-
-    tstat1 = Thermostat(driver, 'Zone1')
-    tstat2 = Thermostat(driver, 'Zone2')
-    tstat3 = Thermostat(driver, 'Zone3')
-    tstat4 = Thermostat(driver, 'Zone4')
-    tstat5 = Thermostat(driver, 'Zone5')
-    tstat6 = Thermostat(driver, 'Zone6')
-    tstat7 = Thermostat(driver, 'Zone7')
-
-
-    bridge.add_accessory(tstat1)
-    bridge.add_accessory(tstat2)
-    bridge.add_accessory(tstat3)
-    bridge.add_accessory(tstat4)
-    bridge.add_accessory(tstat5)
-    bridge.add_accessory(tstat6)
-    bridge.add_accessory(tstat7)
-
+    # Add thermostats for each zone
+    for i in range(1, THERMOSTAT_ZONES + 1):
+        tstat = Thermostat(driver, f'Zone{i}')
+        bridge.add_accessory(tstat)
     return bridge
 
 
-# Start the accessory on port 51826 & save the accessory.state to our custom path
-driver = AccessoryDriver(port=51826, persist_file='./config/accessory.state')
+def setup_gpio():
+    """Setup GPIO pin for powering temp sensors."""
+    try:
+        GPIO.setup(GPIO_VCC_PIN, GPIO.OUT)
+        GPIO.output(GPIO_VCC_PIN, GPIO.HIGH)
+    except Exception as e:
+        logging.error(f"Failed to setup GPIO: {e}")
+        raise
 
-# Change `get_accessory` to `get_bridge` if you want to run a Bridge.
-driver.add_accessory(accessory=get_bridge(driver))
 
-# use a gpio pin (22) to power the temp sensors
-# this allows for power cycling the sensors when errors occur
-vcc_pin = 0
-GPIO.setup(vcc_pin, GPIO.OUT)
-GPIO.output(vcc_pin, GPIO.HIGH)
+def main():
+    """Main entry point to start the accessory server."""
+    # Start the accessory on port 51826 & save the accessory.state to our custom path
+    driver = AccessoryDriver(port=51826, persist_file='./config/accessory.state')
+    driver.add_accessory(accessory=get_bridge(driver))
 
-# We want SIGTERM (terminate) to be handled by the driver itself,
-# so that it can gracefully stop the accessory, server and advertising.
-signal.signal(signal.SIGTERM, driver.signal_handler)
+    setup_gpio()
 
-# Expose metrics
-start_http_server(8080)
+    # We want SIGTERM (terminate) to be handled by the driver itself,
+    # so that it can gracefully stop the accessory, server and advertising.
+    signal.signal(signal.SIGTERM, driver.signal_handler)
 
-# Start it!
-driver.start()
+    # Expose metrics
+    start_http_server(8080)
+
+    # Start it!
+    driver.start()
+
+
+if __name__ == "__main__":
+    main()
