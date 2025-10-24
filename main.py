@@ -1,65 +1,210 @@
-"""An example of how to setup and start an Accessory.
-This is:
-1. Create the Accessory object you want.
-2. Add it to an AccessoryDriver, which will advertise it on the local network,
-    setup a server to answer client queries, etc.
 """
+Thermos - Multi-Zone HomeKit Thermostat System
+
+This is the main entry point for the Thermos HomeKit thermostat application.
+It creates a HomeKit bridge with multiple thermostat zones, configures GPIO
+for sensor power control, and exposes Prometheus metrics.
+
+The application:
+1. Creates a HomeKit AccessoryDriver and Bridge
+2. Adds thermostat accessories for each configured zone
+3. Sets up GPIO pin for temperature sensor power cycling
+4. Registers signal handlers for graceful shutdown
+5. Starts Prometheus metrics HTTP server
+6. Begins the HomeKit server loop
+
+Usage:
+    python main.py
+
+Environment:
+    - Requires Raspberry Pi with GPIO access
+    - Requires Redis running on localhost:6379
+    - Requires config/config.json with zone configurations
+    - HomeKit pairing QR code displayed on first run
+
+Configuration:
+    See config/README.md for configuration details
+"""
+
 import logging
 import signal
+import json
+import sys
+from typing import List
 
-from prometheus_client import Gauge, start_http_server
-
+from prometheus_client import start_http_server
 from pyhap.accessory import Bridge
 from pyhap.accessory_driver import AccessoryDriver
 from RPi import GPIO
 
-from devices import Thermostat
+from devices import Thermostat, VCC_PIN, CONFIG_FILE_PATH
 
-logging.basicConfig(level=logging.INFO, format="[%(module)s] %(asctime)ss %(message)s", datefmt='%Y-%m-%d %H:%M:%S')
+# Configuration Constants
+HOMEKIT_PORT = 51826  # Standard HomeKit port
+ACCESSORY_STATE_FILE = './config/accessory.state'
+PROMETHEUS_PORT = 8080
+BRIDGE_NAME = 'ThermostatBridge'
+
+# Configure logging
+# Note: Fixed timestamp format - removed extra 's' after %(asctime)s
+logging.basicConfig(
+    level=logging.INFO,
+    format="[%(module)s] %(asctime)s %(message)s",
+    datefmt='%Y-%m-%d %H:%M:%S'
+)
 
 
-def get_bridge(driver):
-    """Call this method to get a Bridge instead of a standalone accessory."""
-    bridge = Bridge(driver, 'ThermostatBridge')
+def load_zone_names() -> List[str]:
+    """
+    Load zone names from configuration file.
 
-    tstat1 = Thermostat(driver, 'Zone1')
-    tstat2 = Thermostat(driver, 'Zone2')
-    tstat3 = Thermostat(driver, 'Zone3')
-    tstat4 = Thermostat(driver, 'Zone4')
-    tstat5 = Thermostat(driver, 'Zone5')
-    tstat6 = Thermostat(driver, 'Zone6')
-    tstat7 = Thermostat(driver, 'Zone7')
+    Returns:
+        List of zone names (e.g., ['Zone1', 'Zone2', ...])
+
+    Raises:
+        FileNotFoundError: If config file doesn't exist
+        json.JSONDecodeError: If config file is invalid JSON
+    """
+    try:
+        with open(CONFIG_FILE_PATH) as f:
+            config = json.load(f)
+            zones = list(config.keys())
+            logging.info(f"Loaded {len(zones)} zones from config: {', '.join(zones)}")
+            return zones
+    except FileNotFoundError:
+        logging.error(f"Configuration file not found: {CONFIG_FILE_PATH}")
+        raise
+    except json.JSONDecodeError as e:
+        logging.error(f"Invalid JSON in configuration file: {e}")
+        raise
 
 
-    bridge.add_accessory(tstat1)
-    bridge.add_accessory(tstat2)
-    bridge.add_accessory(tstat3)
-    bridge.add_accessory(tstat4)
-    bridge.add_accessory(tstat5)
-    bridge.add_accessory(tstat6)
-    bridge.add_accessory(tstat7)
+def get_bridge(driver: AccessoryDriver) -> Bridge:
+    """
+    Create a HomeKit bridge with thermostat accessories for each configured zone.
 
+    This function:
+    1. Loads zone names from config.json
+    2. Creates a Thermostat accessory for each zone
+    3. Adds all thermostats to a HomeKit bridge
+
+    Args:
+        driver: The AccessoryDriver that will manage the bridge
+
+    Returns:
+        Bridge object with all thermostat accessories added
+
+    Raises:
+        FileNotFoundError: If config file doesn't exist
+        KeyError: If a zone in config is missing required fields
+    """
+    bridge = Bridge(driver, BRIDGE_NAME)
+
+    # Load zones from configuration
+    zone_names = load_zone_names()
+
+    # Create thermostat accessory for each zone
+    thermostats = []
+    for zone_name in zone_names:
+        try:
+            thermostat = Thermostat(driver, zone_name)
+            bridge.add_accessory(thermostat)
+            thermostats.append(thermostat)
+            logging.info(f"Added thermostat for {zone_name}")
+        except Exception as e:
+            logging.error(f"Failed to create thermostat for {zone_name}: {e}")
+            raise
+
+    logging.info(f"Bridge created with {len(thermostats)} thermostats")
     return bridge
 
 
-# Start the accessory on port 51826 & save the accessory.state to our custom path
-driver = AccessoryDriver(port=51826, persist_file='./config/accessory.state')
+def setup_sensor_power() -> None:
+    """
+    Configure GPIO pin for temperature sensor power control.
 
-# Change `get_accessory` to `get_bridge` if you want to run a Bridge.
-driver.add_accessory(accessory=get_bridge(driver))
+    This sets up the VCC pin that powers all 1-Wire temperature sensors.
+    The pin is set HIGH to provide power, and can be toggled LOW to
+    power cycle sensors when errors occur.
 
-# use a gpio pin (22) to power the temp sensors
-# this allows for power cycling the sensors when errors occur
-vcc_pin = 0
-GPIO.setup(vcc_pin, GPIO.OUT)
-GPIO.output(vcc_pin, GPIO.HIGH)
+    Note:
+        Uses the VCC_PIN constant from devices module
+    """
+    try:
+        GPIO.setup(VCC_PIN, GPIO.OUT)
+        GPIO.output(VCC_PIN, GPIO.HIGH)
+        logging.info(f"Sensor VCC pin {VCC_PIN} initialized (HIGH)")
+    except Exception as e:
+        logging.error(f"Failed to setup sensor VCC pin: {e}")
+        raise
 
-# We want SIGTERM (terminate) to be handled by the driver itself,
-# so that it can gracefully stop the accessory, server and advertising.
-signal.signal(signal.SIGTERM, driver.signal_handler)
 
-# Expose metrics
-start_http_server(8080)
+def main() -> None:
+    """
+    Main application entry point.
 
-# Start it!
-driver.start()
+    This function:
+    1. Creates the HomeKit AccessoryDriver
+    2. Sets up the thermostat bridge
+    3. Configures sensor power GPIO
+    4. Registers signal handlers
+    5. Starts Prometheus metrics server
+    6. Starts the HomeKit server
+
+    The function blocks until the driver is stopped via signal or error.
+    """
+    logging.info("=" * 60)
+    logging.info("Starting Thermos Multi-Zone Thermostat System")
+    logging.info("=" * 60)
+
+    try:
+        # Create HomeKit AccessoryDriver
+        logging.info(f"Creating AccessoryDriver on port {HOMEKIT_PORT}")
+        driver = AccessoryDriver(
+            port=HOMEKIT_PORT,
+            persist_file=ACCESSORY_STATE_FILE
+        )
+
+        # Create and add the bridge with all thermostats
+        logging.info("Creating thermostat bridge")
+        bridge = get_bridge(driver)
+        driver.add_accessory(accessory=bridge)
+
+        # Setup GPIO for temperature sensor power control
+        logging.info("Setting up sensor power control")
+        setup_sensor_power()
+
+        # Register signal handler for graceful shutdown
+        signal.signal(signal.SIGTERM, driver.signal_handler)
+        logging.info("Registered SIGTERM signal handler")
+
+        # Start Prometheus metrics HTTP server
+        logging.info(f"Starting Prometheus metrics server on port {PROMETHEUS_PORT}")
+        start_http_server(PROMETHEUS_PORT)
+
+        # Start the HomeKit server (blocks until stopped)
+        logging.info("Starting HomeKit server")
+        logging.info("=" * 60)
+        logging.info("Thermos is running - pair with HomeKit using the QR code above")
+        logging.info("Press Ctrl+C to stop")
+        logging.info("=" * 60)
+        driver.start()
+
+    except KeyboardInterrupt:
+        logging.info("Received keyboard interrupt, shutting down")
+    except Exception as e:
+        logging.error(f"Fatal error: {e}", exc_info=True)
+        sys.exit(1)
+    finally:
+        # Cleanup GPIO on exit
+        try:
+            GPIO.cleanup()
+            logging.info("GPIO cleanup complete")
+        except Exception as e:
+            logging.error(f"Error during GPIO cleanup: {e}")
+
+        logging.info("Thermos shutdown complete")
+
+
+if __name__ == '__main__':
+    main()
