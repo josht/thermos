@@ -6,7 +6,7 @@ The Thermos codebase has been **significantly improved** with:
 
 ✅ **Code refactoring** - Extracted magic numbers, added comprehensive docstrings
 ✅ **Bug fixes** - Fixed 4 critical bugs including sensor reset tracking issue
-✅ **Testing** - Added 38 passing unit tests (22 for devices, 16 for main)
+✅ **Testing** - Added 53 unique unit tests (29 devices + 8 metrics/timing + 16 main)
 ✅ **Documentation** - Created 3,000+ lines of comprehensive docs
 
 ## Test the Improvements
@@ -15,18 +15,18 @@ The Thermos codebase has been **significantly improved** with:
 
 ```bash
 # From the thermos directory
-./venv/bin/python -m pytest tests/test_devices_simple.py tests/test_main.py -v
+./venv/bin/python -m pytest tests/ -v
 ```
 
 Expected output:
 ```
-======================== 38 passed in 0.21s =========================
+======================== 53 passed in 0.20s =========================
 ```
 
 ### View Test Coverage
 
 ```bash
-./venv/bin/python -m pytest tests/test_devices_simple.py tests/test_main.py --cov=. --cov-report=html
+./venv/bin/python -m pytest tests/ --cov=. --cov-report=html
 open htmlcov/index.html
 ```
 

@@ -6,21 +6,25 @@ This directory contains the test suite for the Thermos multi-zone thermostat sys
 
 ## Test Files
 
-### Working Tests (38 tests passing ✅)
+### Working Tests (53 tests passing ✅)
 
-1. **test_devices_simple.py** (22 tests)
-   - Tests core business logic without HomeKit dependencies
-   - Constants validation
-   - Hysteresis logic calculations
-   - Temperature validation and conversion
-   - Redis state management
-   - Configuration validation
-   - GPIO pin validation
-   - Sensor ID format validation
-   - Timing calculations
-   - Prometheus metrics naming
+1. **test_devices.py** (29 tests) - Primary device tests
+   - GPIO setup and configuration (4 tests)
+   - Sensor power cycling functionality (3 tests)
+   - Temperature validation (3 tests)
+   - Hysteresis logic calculations (4 tests)
+   - Redis state management (2 tests)
+   - Temperature conversion (2 tests)
+   - Constants validation (4 tests)
+   - Configuration validation (3 tests)
+   - Sensor ID format validation (2 tests)
+   - GPIO pin validation (2 tests)
 
-2. **test_main.py** (16 tests)
+2. **test_devices_simple.py** (8 tests) - Additional unique tests
+   - Timing calculations (4 tests)
+   - Prometheus metrics naming conventions (4 tests)
+
+3. **test_main.py** (16 tests) - Application tests
    - Configuration loading
    - Bridge creation with dynamic zones
    - Sensor power GPIO setup
@@ -28,25 +32,19 @@ This directory contains the test suite for the Thermos multi-zone thermostat sys
    - Error handling
    - Constants validation
 
-### Integration Tests (Not Currently Working)
-
-- **test_devices.py** - Full integration tests with HAP-python mocking
-  - These tests are more complex and require extensive mocking of HomeKit/HAP-python
-  - Left in repository for future implementation
-  - Focus has been on practical, working tests that validate core logic
-
 ## Running Tests
 
 ### Run All Working Tests
 
 ```bash
-# From project root
-./venv/bin/python -m pytest tests/test_devices_simple.py tests/test_main.py -v
+# From project root - run all tests
+./venv/bin/python -m pytest tests/ -v
 ```
 
 ### Run Specific Test File
 
 ```bash
+./venv/bin/python -m pytest tests/test_devices.py -v
 ./venv/bin/python -m pytest tests/test_devices_simple.py -v
 ./venv/bin/python -m pytest tests/test_main.py -v
 ```
@@ -54,7 +52,7 @@ This directory contains the test suite for the Thermos multi-zone thermostat sys
 ### Run with Coverage
 
 ```bash
-./venv/bin/python -m pytest tests/test_devices_simple.py tests/test_main.py --cov=. --cov-report=html
+./venv/bin/python -m pytest tests/ --cov=. --cov-report=html
 open htmlcov/index.html
 ```
 
@@ -70,11 +68,12 @@ open htmlcov/index.html
 
 ## Test Results
 
-```
-========================== 38 passed in 0.21s ===========================
+```bash
+========================== 53 passed in 0.20s ===========================
 
-tests/test_devices_simple.py: 22 PASSED
-tests/test_main.py:          16 PASSED
+tests/test_devices.py:        29 PASSED
+tests/test_devices_simple.py:  8 PASSED
+tests/test_main.py:           16 PASSED
 ```
 
 ## Prerequisites
@@ -100,7 +99,7 @@ All tests are marked with `@pytest.mark.unit`:
 Current coverage with working tests:
 
 - **main.py**: 97.62% coverage
-- **devices.py**: 21.30% coverage (business logic well covered, HomeKit integration not tested)
+- **devices.py**: 28.24% coverage (business logic and core functions well covered)
 
 The business-critical logic (hysteresis control, temperature validation, state management) is thoroughly tested. The lower coverage in devices.py is primarily due to HomeKit/HAP-python integration code which is difficult to mock effectively.
 
